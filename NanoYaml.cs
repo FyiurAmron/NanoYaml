@@ -47,9 +47,69 @@ public class NanoYamlException(string message, int line = 0, Exception? inner = 
 }
 
 /// <summary>
+/// A paired scalar reader and writer for one .NET type.
+/// </summary>
+public abstract class ScalarCodec {
+    internal ScalarCodec() {
+    }
+
+    internal abstract Type Type { get; }
+    internal abstract object? Read(string text);
+    internal abstract string Write(object value);
+}
+
+/// <summary>
+/// Converts between a non-null value of type <typeparamref name="T"/> and
+/// decoded YAML scalar text.
+/// </summary>
+public class ScalarCodec<T> : ScalarCodec {
+    readonly Func<string, T> read;
+    readonly Func<T, string> write;
+
+    /// <summary>
+    /// Creates a scalar codec. For a nullable value type, register the
+    /// underlying type.
+    /// </summary>
+    /// <param name="read">
+    /// Converts scalar text to a non-null value.
+    /// </param>
+    /// <param name="write">
+    /// Returns scalar text before YAML quoting and escaping.
+    /// </param>
+    /// <remarks>
+    /// Null scalar (de)serialization is handled outside of the codec.
+    /// Codec read/write explicitly requires non-null strings.
+    /// </remarks>
+    public ScalarCodec(Func<string, T> read, Func<T, string> write) {
+        ArgumentNullException.ThrowIfNull(read);
+        ArgumentNullException.ThrowIfNull(write);
+        if (Nullable.GetUnderlyingType(typeof(T)) is not null) {
+            throw new ArgumentException($"Register the underlying type of {typeof(T)}");
+        }
+
+        this.read = read;
+        this.write = write;
+    }
+
+    internal override Type Type => typeof(T);
+
+    internal override object? Read(string text) =>
+        read(text);
+
+    internal override string Write(object value) =>
+        write((T)value);
+}
+
+/// <summary>
 /// Provides YAML serialization and deserialization operations.
 /// </summary>
 public static class NanoYaml {
+    static Dictionary<Type, ScalarCodec>? IndexCodecs(IEnumerable<ScalarCodec>? scalarCodecs) =>
+        scalarCodecs?.ToDictionary(codec => {
+            ArgumentNullException.ThrowIfNull(codec, nameof(scalarCodecs));
+            return codec.Type;
+        });
+
     /// <summary>
     /// The profile tag emitted by the serializer and accepted by the parser.
     /// </summary>
@@ -192,6 +252,7 @@ public static class NanoYaml {
         public static Serializer Default { get; } = new();
 
         readonly SerializerParams settings;
+        readonly Dictionary<Type, ScalarCodec>? scalarCodecs;
 
         /// <summary>
         /// Creates a serializer with the default settings.
@@ -208,13 +269,38 @@ public static class NanoYaml {
             this.settings = settings;
         }
 
+        /// <summary>
+        /// Creates a serializer with instance-specific scalar codecs.
+        /// </summary>
+        /// <param name="settings">The serializer settings, or null for defaults.</param>
+        /// <param name="scalarCodecs">One codec per registered runtime type.</param>
+        public Serializer(SerializerParams? settings = null, IEnumerable<ScalarCodec>? scalarCodecs = null)
+            : this(settings ?? DefaultParams) {
+            this.scalarCodecs = IndexCodecs(scalarCodecs);
+        }
+
         void Pad(StringBuilder sb, int depth) =>
             sb.Append(' ', depth * settings.IndentSize);
+
+        bool TryWriteCodec(StringBuilder sb, object obj, string prefix) {
+            if (scalarCodecs is null || !scalarCodecs.TryGetValue(obj.GetType(), out ScalarCodec? codec)) {
+                return false;
+            }
+
+            string text = codec.Write(obj) ?? throw new NanoYamlException($"Scalar codec for {codec.Type.Name} returned null text");
+            sb.Append(prefix);
+            WriteText(sb, text);
+            return true;
+        }
 
         bool TryLeaf(StringBuilder sb, object obj, string prefix, out TypeShape shape) {
             shape = null!;
             if (obj is null) {
                 sb.Append(prefix).Append('~');
+                return true;
+            }
+
+            if (TryWriteCodec(sb, obj, prefix)) {
                 return true;
             }
 
@@ -264,7 +350,7 @@ public static class NanoYaml {
                 foreach (Member member in shape.Emitted) {
                     StartEntry(sb, indent, firstLineIndented, ref firstLine);
                     sb.Append(member.Key ??= Rendered(member.Name)).Append(':');
-                    if (member.WriteScalar is { } scalar) {
+                    if (member.WriteScalar is { } scalar && scalarCodecs?.ContainsKey(member.Type) != true) {
                         sb.Append(' ');
                         scalar(sb, obj);
                     } else {
@@ -657,6 +743,10 @@ public static class NanoYaml {
         }
 
         void WriteKey(StringBuilder sb, object key) {
+            if (TryWriteCodec(sb, key, "")) {
+                return;
+            }
+
             if (key is string text) {
                 WriteText(sb, text);
             } else {
@@ -675,7 +765,7 @@ public static class NanoYaml {
             EntryValue(sb, val, indent);
         }
 
-        void FlowEntry(StringBuilder sb, object? key, object val, ref bool first) {
+        void FlowEntry(StringBuilder sb, object? key, object val, ref bool first, bool memberName = false) {
             if (key == null) {
                 return;
             }
@@ -685,7 +775,12 @@ public static class NanoYaml {
             }
 
             first = false;
-            WriteKey(sb, key);
+            if (memberName) {
+                WriteText(sb, (string)key);
+            } else {
+                WriteKey(sb, key);
+            }
+
             sb.Append(": ");
             SerializeFlowUnknown(sb, val);
         }
@@ -738,7 +833,8 @@ public static class NanoYaml {
 
         void SerializeMap<TKey, TValue>(StringBuilder sb, object obj, int indent, bool firstLineIndented) {
             bool firstLine = true;
-            if (obj is Dictionary<TKey, TValue> scalars && scalarTypes.Contains(typeof(TValue))) {
+            if (obj is Dictionary<TKey, TValue> scalars && scalarTypes.Contains(typeof(TValue)) &&
+                scalarCodecs?.ContainsKey(typeof(TValue)) != true) {
                 foreach (KeyValuePair<TKey, TValue> entry in scalars) {
                     StartEntry(sb, indent, firstLineIndented, ref firstLine);
                     WriteKey(sb, entry.Key!);
@@ -790,7 +886,7 @@ public static class NanoYaml {
                 bool first = true;
                 sb.Append('{');
                 foreach (Member member in shape.Emitted) {
-                    FlowEntry(sb, member.Name, member.Get!(obj), ref first);
+                    FlowEntry(sb, member.Name, member.Get!(obj), ref first, memberName: true);
                 }
 
                 sb.Append('}');
@@ -873,9 +969,9 @@ public static class NanoYaml {
             }
         }
 
-        static bool IsCollection(object node, out bool isMap) {
+        bool IsCollection(object node, out bool isMap) {
             isMap = false;
-            if (node is null or string) {
+            if (node is null or string || scalarCodecs?.ContainsKey(node.GetType()) == true) {
                 return false;
             }
 
@@ -1106,6 +1202,7 @@ public static class NanoYaml {
         public static Deserializer Default { get; } = new();
 
         readonly DeserializerParams settings;
+        readonly Dictionary<Type, ScalarCodec>? scalarCodecs;
         readonly ParsingMode defaultMode;
         ParsingMode mode;
 
@@ -1124,6 +1221,20 @@ public static class NanoYaml {
             this.settings = settings;
             defaultMode = settings.ParsingMode;
             mode = defaultMode;
+        }
+
+        /// <summary>
+        /// Creates a deserializer with instance-specific scalar codecs.
+        /// </summary>
+        /// <param name="settings">The deserializer settings, or null for defaults.</param>
+        /// <param name="scalarCodecs">One codec per registered target type.</param>
+        public Deserializer(DeserializerParams? settings = null, IEnumerable<ScalarCodec>? scalarCodecs = null)
+            : this(settings ?? DefaultParams) {
+            this.scalarCodecs = IndexCodecs(scalarCodecs);
+        }
+
+        Deserializer(Deserializer source) : this(source.settings) {
+            scalarCodecs = source.scalarCodecs;
         }
 
         int line;
@@ -1477,7 +1588,7 @@ public static class NanoYaml {
         }
 
         Deserializer Session() =>
-            new(settings);
+            new(this);
 
         T DeserializeOnce<T>(string yaml) {
             object? raw = ParseOnce(yaml);
@@ -1739,6 +1850,11 @@ public static class NanoYaml {
 
         object DeserializeUnknown(object obj, Type type, int depth) =>
             DeserializeUnknown(obj, ShapeOf(type), depth);
+
+        object ReadCodec(ScalarCodec codec, object obj) =>
+            obj is string text
+                ? codec.Read(text) ?? throw Fail($"Scalar codec for {codec.Type.Name} returned null")
+                : throw Fail($"{codec.Type.Name} needs text, not {Shape(obj)}");
 
         object DeserializeUnknown(object obj, TypeShape shape, int depth) {
             object DeserializeBasic(object value, TypeShape shape) {
@@ -2079,23 +2195,19 @@ public static class NanoYaml {
             Type //
                 type = shape.Type,
                 inner = UnwrapNullable(type);
-            return obj is not null && inner != type
-                ? DeserializeUnknown(obj, ShapeOf(inner), depth)
-                : depth > settings.MaxDepth
-                ? throw Fail($"Nesting past {settings.MaxDepth} deep")
-                : obj is null
-                    ? Null(shape)
-                    : type == typeof(object)
-                        ? obj
-                        : shape.Basic
-                            ? DeserializeBasic(obj, shape)
-                            : shape.Map
-                                ? DeserializeMap(obj, shape, depth + 1)
-                                : shape.List
-                                    ? DeserializeList(obj, shape, depth + 1)
-                                    : obj is List<object> sequence
-                                        ? DeserializeSequence(sequence, type, depth + 1)
-                                        : DeserializeRecord(obj, type, depth + 1);
+            return obj switch {
+                not null when inner != type => DeserializeUnknown(obj, ShapeOf(inner), depth),
+                _ when depth > settings.MaxDepth => throw Fail($"Nesting past {settings.MaxDepth} deep"),
+                null => Null(shape),
+                _ when scalarCodecs is not null && scalarCodecs.TryGetValue(type, out ScalarCodec? codec) =>
+                    ReadCodec(codec, obj),
+                _ when type == typeof(object) => obj,
+                _ when shape.Basic => DeserializeBasic(obj, shape),
+                _ when shape.Map => DeserializeMap(obj, shape, depth + 1),
+                _ when shape.List => DeserializeList(obj, shape, depth + 1),
+                List<object> sequence => DeserializeSequence(sequence, type, depth + 1),
+                _ => DeserializeRecord(obj, type, depth + 1),
+            };
         }
 
         static bool TryFastNumber(string text, TypeCode code, bool relaxed, out object value) {

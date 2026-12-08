@@ -13,12 +13,11 @@
     <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
-  <!-- NuGet metadata. The version is the profile version documented in the
-       README; bump it when the parser or profile changes. -->
+  <!-- NuGet package metadata. The YAML profile is versioned separately. -->
   <PropertyGroup>
     <PackageId>NanoYaml</PackageId>
-    <Version>0.1.2</Version>
-    <PackageReleaseNotes>Deserialization of Nullable struct from sequence and map nodes.</PackageReleaseNotes>
+    <Version>0.2.1</Version>
+    <PackageReleaseNotes>Scalar codecs for serializer and deserializer instances.</PackageReleaseNotes>
     <Authors>FyiurAmron</Authors>
     <Title>NanoYaml</Title>
     <Description>A strict, YAML 1.2.2-compatible parser and serializer for .NET.</Description>

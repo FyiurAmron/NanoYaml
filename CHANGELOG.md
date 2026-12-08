@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.1] - 2026-12-08
+
+### Added
+
+- Scalar codecs for serializer and deserializer instances.
+
 ## [0.1.2] - 2026-11-07
 
 ### Added

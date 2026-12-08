@@ -113,6 +113,21 @@ using var output = File.Create("connection.yaml");
 NanoYaml.Serialize(connectionRecord, output);
 ```
 
+### Scalar codecs
+
+If you want, you can have e.g. `TimeSpan` (de)serialized as `00:30:00`:
+
+```csharp
+var timespan = new ScalarCodec<TimeSpan>(
+    read: text => TimeSpan.ParseExact(text, "c", CultureInfo.InvariantCulture),
+    write: value => value.ToString("c", CultureInfo.InvariantCulture));
+
+var writer = new NanoYaml.Serializer(scalarCodecs: [timespan]);
+var reader = new NanoYaml.Deserializer(scalarCodecs: [timespan]);
+string yaml = writer.Serialize(TimeSpan.FromMinutes(30));
+TimeSpan value = reader.Deserialize<TimeSpan>(yaml);
+```
+
 ## Profiles
 
 NanoYaml has two profiles, and the deserializer picks one per document based on
