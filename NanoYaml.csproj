@@ -16,8 +16,8 @@
   <!-- NuGet package metadata. The YAML profile is versioned separately. -->
   <PropertyGroup>
     <PackageId>NanoYaml</PackageId>
-    <Version>0.2.1</Version>
-    <PackageReleaseNotes>Scalar codecs for serializer and deserializer instances.</PackageReleaseNotes>
+    <Version>0.3.0</Version>
+    <PackageReleaseNotes>Read literal and folded block scalars as sequence entries.</PackageReleaseNotes>
     <Authors>FyiurAmron</Authors>
     <Title>NanoYaml</Title>
     <Description>A strict, YAML 1.2.2-compatible parser and serializer for .NET.</Description>

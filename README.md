@@ -113,6 +113,26 @@ using var output = File.Create("connection.yaml");
 NanoYaml.Serialize(connectionRecord, output);
 ```
 
+### Multiline list entries
+
+`|` preserves line breaks. `>` folds lines within a paragraph into spaces.
+`-` strips trailing line breaks.
+
+```yaml
+- >-  # The Three Little Pigs
+  The Three
+  Little Pigs
+- >   # The first piggy built with straw.\n
+  The first piggy
+  built with straw.
+- |-  # The second piggy\nbuilt with sticks.
+  The second piggy
+  built with sticks.
+- |   # The third piggy\nbuilt with bricks.\n
+  The third piggy
+  built with bricks.
+```
+
 ### Scalar codecs
 
 If you want, you can have e.g. `TimeSpan` (de)serialized as `00:30:00`:

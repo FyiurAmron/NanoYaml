@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.0] - 2026-12-10
+
+### Added
+
+- Literal (`- |`) and folded (`- >`) block scalars as sequence entries.
+
 ## [0.2.1] - 2026-12-08
 
 ### Added
