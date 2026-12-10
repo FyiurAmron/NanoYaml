@@ -225,9 +225,10 @@ scalar is written as itself, or as an escape sequence.
 ### 5.4. Literal style
 
 A literal scalar begins with `|` and denotes its content verbatim, keeping
-its line breaks. It is written as the value of a mapping entry. The content
-lines are indented more than the line that carries the indicator, and the
-indentation of the first content line is removed from every content line.
+its line breaks. It can be a mapping value (`key: |`) or a block sequence
+entry (`- |`). The content lines are indented more than the line that carries
+the indicator, and the indentation of the first content line is removed from
+every content line.
 
 The chomping indicator tells what happens to the line breaks at the end of
 the content: `-` removes them all, `+` keeps them all, and without one a
@@ -247,8 +248,8 @@ changes nothing, since the content lines carry their own indentation.
 ### 5.5. Folded style
 
 A folded scalar begins with `>` and denotes its content with the line breaks
-of a paragraph folded into spaces. It is written as the value of a mapping
-entry, and its content is collected like the content of a literal scalar. A
+of a paragraph folded into spaces. It can be a mapping value (`key: >`) or a
+block sequence entry (`- >`). Its content is collected as for a literal scalar. A
 blank line ends the paragraph and its line break remains, and a content line
 indented deeper than the first content line keeps its line break and stands
 on its own.

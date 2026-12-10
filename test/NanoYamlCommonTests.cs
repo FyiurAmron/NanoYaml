@@ -32,6 +32,17 @@ public class NanoYamlCommonTests {
     }
 
     [Fact]
+    public void BlockScalarsAsSequenceEntries() {
+        const string yaml = "- |\n  Checklist:\n    verify address\n    print label\n- >-\n  Your parcel\n  is ready.\n";
+        var templates = Modes.Common<List<string>>(yaml);
+        Assert.Equal(["Checklist:\n  verify address\n  print label\n", "Your parcel is ready."], templates);
+    }
+
+    [Fact]
+    public void BadSequenceBlockHeaderThrows() =>
+        Modes.CommonFails<List<string>>("- |0\n");
+
+    [Fact]
     public void IndentSurvivesLiteral() {
         var block = Modes.Common<Dictionary<string, string>>("k: |\n  a\n    b\n");
         Assert.Equal("a\n  b\n", block["k"]);

@@ -2891,6 +2891,13 @@ public static class NanoYaml {
                     if (text[1] == ' ') {
                         int lead = text.Length - text[2..].TrimStart().Length;
                         ReadOnlySpan<char> item = text[lead..].TrimEnd();
+                        if (item[0] is '|' or '>') {
+                            (string block, int taken) = BlockValue(item, i, here);
+                            (resultList ??= []).Add(block);
+                            i += taken;
+                            continue;
+                        }
+
                         if (item[0] == '[' || item[0] == '{') {
                             (resultList ??= []).Add(ParseFlowWhole(item.ToString(), depth + 1));
                             continue;
@@ -2959,26 +2966,7 @@ public static class NanoYaml {
                     switch (rest[0]) {
                         case '|':
                         case '>': {
-                                var header = BlockHeader(rest.ToString());
-                                if (header == null) {
-                                    throw Fail($"Bad block header: '{rest}'");
-                                }
-
-                                (char style, char chomp) = header.Value;
-                                (List<string> content, int taken) = BlockLines(lines, i + 1, to, here);
-                                string block = "";
-                                if (content.Any()) {
-                                    int trailing = taken - content.Count;
-                                    string flat = style == '>'
-                                        ? FoldLines(content)
-                                        : $"{content.JoinToString("\n").TrimEnd('\n')}\n";
-                                    block = chomp == '-'
-                                        ? flat.TrimEnd('\n')
-                                        : chomp == '+'
-                                            ? flat + new string('\n', trailing)
-                                            : flat;
-                                }
-
+                                (string block, int taken) = BlockValue(rest, i, here);
                                 AddEntry(resultDict ??= [], key, block);
                                 i += taken;
                                 break;
@@ -2998,6 +2986,24 @@ public static class NanoYaml {
             }
 
             return Finish(to - from);
+
+            (string Value, int Taken) BlockValue(ReadOnlySpan<char> text, int i, int indent) {
+                (char style, char chomp) = BlockHeader(text.ToString()) ?? throw Fail($"Bad block header: '{text}'");
+                (List<string> content, int taken) = BlockLines(lines, i + 1, to, indent);
+                if (!content.Any()) {
+                    return ("", taken);
+                }
+
+                string flat = style == '>'
+                    ? FoldLines(content)
+                    : $"{content.JoinToString("\n").TrimEnd('\n')}\n";
+                string block = chomp switch {
+                    '-' => flat.TrimEnd('\n'),
+                    '+' => flat + new string('\n', taken - content.Count),
+                    _ => flat,
+                };
+                return (block, taken);
+            }
 
             (char Style, char Chomp)? BlockHeader(string rest) {
                 if (rest.Length == 0 || (rest[0] != '|' && rest[0] != '>')) {
@@ -3042,7 +3048,7 @@ public static class NanoYaml {
                 return $"{paragraphs.Where(p => p.Length > 0).JoinToString("\n")}\n";
             }
 
-            (List<string> Content, int Taken) BlockLines(Lines lines, int start, int to, int keyIndent) {
+            (List<string> Content, int Taken) BlockLines(Lines lines, int start, int to, int headerIndent) {
                 List<string> content = [];
                 List<string> gap = [];
                 int take = -1;
@@ -3055,7 +3061,7 @@ public static class NanoYaml {
                     }
 
                     int indent = IndentOf(line);
-                    if (indent <= keyIndent) {
+                    if (indent <= headerIndent) {
                         break;
                     }
 
